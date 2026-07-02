@@ -1,0 +1,194 @@
+{
+  "name": "LinkedIn Job Monitor",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      },
+      "id": "6e1d9cdc-a559-4125-a7cf-2947f45c516f",
+      "name": "Daily Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/crawlworks~linkedin-jobs-scraper/run-sync-get-dataset-items",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": {
+          "searchUrls": [
+            "https://www.linkedin.com/jobs/search/?keywords=Deployment+Strategist&location=Europe&f_TPR=r86400&sortBy=DD",
+            "https://www.linkedin.com/jobs/search/?keywords=Technical+Account+Manager&location=Europe&f_TPR=r86400&sortBy=DD",
+            "https://www.linkedin.com/jobs/search/?keywords=Deployment+Strategist+OR+Technical+Account+Manager&location=Middle+East&f_TPR=r86400&sortBy=DD"
+          ],
+          "jobsToFetch": 50,
+          "timePostedRange": "86400"
+        },
+        "options": {
+          "timeout": 300000
+        }
+      },
+      "id": "de6dacf9-8cc1-4272-8b5c-d57ba24b2fab",
+      "name": "Fetch LinkedIn Jobs via Apify",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        224,
+        0
+      ],
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "glIih2z0QYhAlflq",
+          "name": "Bearer Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const REGIONS = [\n  // United Kingdom\n  'united kingdom','england','scotland','wales','northern ireland',\n  'london','manchester','birmingham','edinburgh','glasgow','liverpool',\n  // Europe\n  'europe','european',\n  'germany','france','netherlands','spain','italy','sweden','denmark',\n  'norway','finland','belgium','austria','switzerland','poland',\n  'portugal','ireland','czech republic','romania','hungary','bulgaria',\n  'croatia','slovakia','slovenia','estonia','latvia','lithuania',\n  'luxembourg','malta','cyprus','greece','serbia','ukraine','amsterdam',\n  'berlin','paris','madrid','rome','barcelona','stockholm','oslo',\n  'copenhagen','helsinki','brussels','vienna','zurich','lisbon',\n  // Middle East\n  'middle east',\n  'united arab emirates','uae','dubai','abu dhabi',\n  'saudi arabia','riyadh','jeddah',\n  'qatar','doha',\n  'kuwait','bahrain','oman','muscat',\n  'jordan','amman','lebanon','beirut',\n  'israel','tel aviv','egypt','cairo',\n  'turkey','istanbul','ankara',\n];\n\nreturn $input.all().filter(function(item) {\n  var loc = (item.json.location || '').toLowerCase();\n  return REGIONS.some(function(r) { return loc.indexOf(r) !== -1; });\n});"
+      },
+      "id": "96a415aa-7911-4293-9ba6-79d0213d9708",
+      "name": "Filter by Location",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const staticData = $getWorkflowStaticData('global');\nconst seenUrls = new Set(staticData.seenJobUrls || []);\nconst jobs = $input.all().map(function(i) { return i.json; });\nconst newJobs = jobs.filter(function(j) { return j.jobUrl && !seenUrls.has(j.jobUrl); });\n\n// Persist new URLs back; keep last 1000\nconst newUrls = newJobs.map(function(j) { return j.jobUrl; });\nconst allUrls = Array.from(seenUrls).concat(newUrls);\nstaticData.seenJobUrls = allUrls.slice(-1000);\n\nreturn newJobs.map(function(job) { return { json: job }; });"
+      },
+      "id": "4b6ffd28-789c-4850-88bb-5d3178b53c1a",
+      "name": "Filter New Jobs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const jobs = $input.all().map(function(i) { return i.json; });\nvar rows = '';\nfor (var i = 0; i < jobs.length; i++) {\n  var j = jobs[i];\n  rows += '<tr>' +\n    '<td style=\"padding:8px\"><a href=\"' + (j.jobUrl || '#') + '\" style=\"color:#0073b1;text-decoration:none\">' + (j.jobTitle || 'N/A') + '</a></td>' +\n    '<td style=\"padding:8px\">' + (j.companyName || '') + '</td>' +\n    '<td style=\"padding:8px\">' + (j.location || '') + '</td>' +\n    '<td style=\"padding:8px\">' + (j.postedTime || '') + '</td>' +\n    '</tr>';\n}\nvar html =\n  '<div style=\"font-family:Arial,sans-serif;max-width:700px\">' +\n  '<h2 style=\"color:#0073b1\">LinkedIn Job Alert</h2>' +\n  '<p>Found <strong>' + jobs.length + ' new job(s)</strong> matching your saved searches:</p>' +\n  '<p><em>Deployment Strategist &bull; Technical Account Manager</em></p>' +\n  '<table border=\"1\" cellpadding=\"0\" cellspacing=\"0\" style=\"border-collapse:collapse;width:100%;font-size:14px\">' +\n  '<thead><tr style=\"background:#0073b1;color:#ffffff\">' +\n  '<th style=\"padding:10px;text-align:left\">Job Title</th>' +\n  '<th style=\"padding:10px;text-align:left\">Company</th>' +\n  '<th style=\"padding:10px;text-align:left\">Location</th>' +\n  '<th style=\"padding:10px;text-align:left\">Posted</th>' +\n  '</tr></thead>' +\n  '<tbody>' + rows + '</tbody>' +\n  '</table>' +\n  '<p style=\"color:#888;font-size:12px;margin-top:20px\">Automated by n8n &bull; Powered by Apify LinkedIn Scraper</p>' +\n  '</div>';\nreturn [{ json: { html: html, jobCount: jobs.length } }];"
+      },
+      "id": "42c6c9b7-80b7-4fb5-85f6-a620c9716260",
+      "name": "Build Email Content",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "es.paskyros@gmail.com",
+        "subject": "{{ \"LinkedIn Job Alert: \" + $json.jobCount + \" new role(s) found\" }}",
+        "message": "={{ $json.html }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "4cab681e-0350-431e-9813-dd6021f2efc7",
+      "name": "Send Job Alert Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1120,
+        0
+      ],
+      "webhookId": "405ca066-f16d-47ad-81ca-d85d2e3a9608",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "Nb4iJZchqkbLFV2X",
+          "name": "Gmail account 2"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Daily Schedule": {
+      "main": [
+        [
+          {
+            "node": "Fetch LinkedIn Jobs via Apify",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch LinkedIn Jobs via Apify": {
+      "main": [
+        [
+          {
+            "node": "Filter by Location",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter by Location": {
+      "main": [
+        [
+          {
+            "node": "Filter New Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter New Jobs": {
+      "main": [
+        [
+          {
+            "node": "Build Email Content",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Email Content": {
+      "main": [
+        [
+          {
+            "node": "Send Job Alert Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "fd7a2d45-569c-4c97-ad08-644fa88820d6",
+  "meta": {
+    "instanceId": "fe7ea32ad9d93b95d0a3e423c8f7fdc181871cc2f19fc1922d67b0ac46d5e6f2"
+  },
+  "nodeGroups": [],
+  "id": "W3cCI7VC48gVotJu",
+  "tags": []
+}
